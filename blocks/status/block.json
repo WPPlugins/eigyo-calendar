@@ -1,0 +1,25 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "eigyo-calendar/status",
+	"version": "0.1.0",
+	"title": "Eigyo Status",
+	"category": "widgets",
+	"icon": "store",
+	"description": "Shows whether you are open today, and the next business day when closed.",
+	"keywords": [ "open today", "closed today", "business days" ],
+	"textdomain": "eigyo-calendar",
+	"supports": {
+		"html": false,
+		"spacing": {
+			"margin": true,
+			"padding": true
+		},
+		"typography": {
+			"fontSize": true
+		}
+	},
+	"editorScript": "file:./index.js",
+	"style": "bdcal-calendar",
+	"render": "file:./render.php"
+}

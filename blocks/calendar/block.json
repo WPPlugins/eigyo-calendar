@@ -1,0 +1,29 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "eigyo-calendar/calendar",
+	"version": "0.1.0",
+	"title": "Eigyo Calendar",
+	"category": "widgets",
+	"icon": "calendar-alt",
+	"description": "Monthly calendar of business days and closed days, with Japanese national holidays.",
+	"keywords": [ "business days", "closed days", "holiday", "shop" ],
+	"textdomain": "eigyo-calendar",
+	"attributes": {
+		"months": {
+			"type": "number",
+			"default": 2
+		}
+	},
+	"supports": {
+		"html": false,
+		"align": [ "wide", "full" ],
+		"spacing": {
+			"margin": true,
+			"padding": true
+		}
+	},
+	"editorScript": "file:./index.js",
+	"style": "bdcal-calendar",
+	"render": "file:./render.php"
+}

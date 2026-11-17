@@ -1,0 +1,56 @@
+/**
+ * Eigyo Calendar - settings screen.
+ */
+
+.bdcal-admin .bdcal-inline {
+	display: inline-block;
+	margin-right: 1em;
+}
+
+.bdcal-admin .bdcal-nth-grid {
+	border-collapse: collapse;
+}
+
+.bdcal-admin .bdcal-nth-grid th,
+.bdcal-admin .bdcal-nth-grid td {
+	padding: 0.35em 0.6em;
+	border: 1px solid #dcdcde;
+	text-align: center;
+}
+
+.bdcal-admin .bdcal-nth-grid tbody th {
+	text-align: left;
+	white-space: nowrap;
+}
+
+.bdcal-admin .bdcal-dates {
+	width: 16em;
+	max-width: 100%;
+	font-family: Consolas, Monaco, monospace;
+}
+
+.bdcal-admin .bdcal-howto code {
+	user-select: all;
+}
+
+.bdcal-admin .bdcal-preview {
+	max-width: 52rem;
+	padding: 1em;
+	border: 1px solid #dcdcde;
+	background: #fff;
+}
+
+.bdcal-admin .bdcal-import-source {
+	max-width: 52rem;
+	margin: 1em 0 2em;
+}
+
+.bdcal-admin .bdcal-import-table {
+	margin-bottom: 0.5em;
+}
+
+.bdcal-admin .bdcal-import-undo {
+	margin-top: 1em;
+	padding-top: 1em;
+	border-top: 1px solid #dcdcde;
+}

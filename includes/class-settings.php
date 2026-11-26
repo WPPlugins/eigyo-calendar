@@ -19,8 +19,8 @@ class Settings {
 	const PAGE       = 'eigyo-calendar';
 	const MAX_MONTHS = 3;
 
-	/** Where the paid add-on is sold (Freemius checkout). Only a link; nothing is requested from it. */
-	const PRO_URL = 'https://checkout.freemius.com/plugin/44582/plan/78517/';
+	/** Page about the paid add-on (screenshots, prices, free trial). Only a link; nothing is requested from it. */
+	const PRO_URL = 'https://tystudio-jp.github.io/eigyo-calendar/';
 
 	/**
 	 * Hook suffix of the settings page.
@@ -433,18 +433,24 @@ class Settings {
 		}
 		?>
 		<h2><?php esc_html_e( 'Eigyo Calendar Pro', 'eigyo-calendar' ); ?></h2>
-		<p><?php esc_html_e( 'A paid add-on for shops that need a little more:', 'eigyo-calendar' ); ?></p>
-		<ul class="bdcal-howto">
-			<li><?php esc_html_e( 'Business day types such as "Morning only" or "Short hours", each in its own color.', 'eigyo-calendar' ); ?></li>
-			<li><?php esc_html_e( 'Long breaks such as the New Year holidays, repeated every year.', 'eigyo-calendar' ); ?></li>
-			<li><?php esc_html_e( 'A notice bar at the top of the site before a closing day, with the day you reopen.', 'eigyo-calendar' ); ?></li>
-			<li><?php esc_html_e( 'Separate calendars for each shop or department.', 'eigyo-calendar' ); ?></li>
-		</ul>
-		<p>
-			<a href="<?php echo esc_url( self::PRO_URL ); ?>" target="_blank" rel="noopener noreferrer">
-				<?php esc_html_e( 'See Eigyo Calendar Pro (opens in a new tab)', 'eigyo-calendar' ); ?>
-			</a>
-		</p>
+		<div class="bdcal-pro-note">
+			<div>
+				<p><?php esc_html_e( 'A paid add-on for shops that need a little more:', 'eigyo-calendar' ); ?></p>
+				<ul class="bdcal-howto">
+					<li><?php esc_html_e( 'Business day types such as "Morning only" or "Short hours", each in its own color.', 'eigyo-calendar' ); ?></li>
+					<li><?php esc_html_e( 'Long breaks such as the New Year holidays, repeated every year.', 'eigyo-calendar' ); ?></li>
+					<li><?php esc_html_e( 'A notice bar at the top of the site before a closing day, with the day you reopen.', 'eigyo-calendar' ); ?></li>
+					<li><?php esc_html_e( 'Separate calendars for each shop or department.', 'eigyo-calendar' ); ?></li>
+				</ul>
+				<p><?php esc_html_e( 'You can try it free for 14 days, without a card.', 'eigyo-calendar' ); ?></p>
+				<p>
+					<a href="<?php echo esc_url( self::PRO_URL ); ?>" target="_blank" rel="noopener noreferrer">
+						<?php esc_html_e( 'See screenshots, prices and the free trial (in Japanese, opens in a new tab)', 'eigyo-calendar' ); ?>
+					</a>
+				</p>
+			</div>
+			<img src="<?php echo esc_url( BDCAL_URL . 'assets/images/pro-sample.webp' ); ?>" width="300" height="222" alt="<?php esc_attr_e( 'Sample calendar made with Eigyo Calendar Pro: Thursdays and Saturdays marked "morning only", December 30 and 31 closed.', 'eigyo-calendar' ); ?>">
+		</div>
 		<?php
 	}
 }

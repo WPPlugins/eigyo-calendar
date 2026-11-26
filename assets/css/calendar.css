@@ -87,7 +87,8 @@
 	color: var(--bdcal-closed-color);
 	font-size: 0.65em;
 	line-height: 1.2;
-	word-break: break-all;
+	word-break: normal;
+	overflow-wrap: anywhere;
 }
 
 .bdcal .bdcal-day.is-today {

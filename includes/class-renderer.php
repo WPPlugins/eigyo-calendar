@@ -152,8 +152,8 @@ class Renderer {
 		if ( isset( $status['mark'] ) && '' !== (string) $status['mark'] ) {
 			$html .= '<span class="bdcal-mark" aria-hidden="true">' . esc_html( $status['mark'] ) . '</span>';
 		} elseif ( ! $status['open'] ) {
-			/* translators: Very short mark shown in a closed day's cell (one character in Japanese). */
-			$html .= '<span class="bdcal-mark" aria-hidden="true">' . esc_html_x( 'Closed', 'calendar cell mark', 'eigyo-calendar' ) . '</span>';
+			/* translators: Mark in a closed day's cell. Keep it very short (1-3 letters): the cells are narrow. */
+			$html .= '<span class="bdcal-mark" aria-hidden="true">' . esc_html_x( 'Off', 'calendar cell mark', 'eigyo-calendar' ) . '</span>';
 		}
 		if ( null !== $status['holiday'] && $show_names ) {
 			$html .= '<span class="bdcal-holiday-name">' . esc_html( self::holiday_name( $status['holiday'] ) ) . '</span>';
@@ -186,7 +186,8 @@ class Renderer {
 		$items = array(
 			array(
 				'class' => 'is-closed',
-				'mark'  => _x( 'Closed', 'calendar cell mark', 'eigyo-calendar' ),
+				/* translators: Mark in a closed day's cell. Keep it very short (1-3 letters): the cells are narrow. */
+				'mark'  => _x( 'Off', 'calendar cell mark', 'eigyo-calendar' ),
 				'label' => __( 'Closed', 'eigyo-calendar' ),
 			),
 			array(

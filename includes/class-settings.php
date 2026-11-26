@@ -438,6 +438,8 @@ class Settings {
 				<p><?php esc_html_e( 'A paid add-on for shops that need a little more:', 'eigyo-calendar' ); ?></p>
 				<ul class="bdcal-howto">
 					<li><?php esc_html_e( 'Business day types such as "Morning only" or "Short hours", each in its own color.', 'eigyo-calendar' ); ?></li>
+					<li><?php esc_html_e( 'Business hours with a lunch break and last order, and an "Open now" line that stays right on cached pages.', 'eigyo-calendar' ); ?></li>
+					<li><?php esc_html_e( 'Opening hours and closing days written for Google as structured data.', 'eigyo-calendar' ); ?></li>
 					<li><?php esc_html_e( 'Long breaks such as the New Year holidays, repeated every year.', 'eigyo-calendar' ); ?></li>
 					<li><?php esc_html_e( 'A notice bar at the top of the site before a closing day, with the day you reopen.', 'eigyo-calendar' ); ?></li>
 					<li><?php esc_html_e( 'Separate calendars for each shop or department.', 'eigyo-calendar' ); ?></li>

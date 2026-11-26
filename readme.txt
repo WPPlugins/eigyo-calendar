@@ -4,7 +4,7 @@ Tags: business days, calendar, holidays, japan, closed days
 Requires at least: 6.6
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.1.1
+Stable tag: 0.1.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -72,7 +72,7 @@ Yes. Open Settings > Eigyo Calendar and use "Import from another plugin" at the 
 
 = Is there a paid version? =
 
-Yes. Eigyo Calendar Pro is a separate paid add-on with business day types ("Morning only", "Short hours"...), long breaks repeated every year, a closure notice bar and multiple calendars. Everything described on this page is free and stays free. You can try it free for 14 days without a card. Screenshots and prices (in Japanese): https://tystudio-jp.github.io/eigyo-calendar/
+Yes. Eigyo Calendar Pro is a separate paid add-on with business day types ("Morning only", "Short hours"...), business hours with an "Open now" line, opening hours data for Google, long breaks repeated every year, a closure notice bar and multiple calendars. Everything described on this page is free and stays free. You can try it free for 14 days without a card. Screenshots and prices (in Japanese): https://tystudio-jp.github.io/eigyo-calendar/
 
 == Screenshots ==
 
@@ -80,6 +80,9 @@ Yes. Eigyo Calendar Pro is a separate paid add-on with business day types ("Morn
 2. The settings screen.
 
 == Changelog ==
+
+= 0.1.2 =
+* The note about the paid add-on lists its new business hours and opening hours data for Google.
 
 = 0.1.1 =
 * The mark in closed day cells is shorter in English ("Off"), so it fits narrow cells.

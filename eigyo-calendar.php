@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Eigyo Calendar
  * Description:       Show business days and closed days on a monthly calendar, with Japanese national holidays built in. Works as a block, a shortcode and a widget.
- * Version:           0.1.1
+ * Version:           0.1.2
  * Requires at least: 6.6
  * Requires PHP:      7.4
  * Author:            TYStudio
@@ -15,7 +15,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'BDCAL_VERSION', '0.1.1' );
+define( 'BDCAL_VERSION', '0.1.2' );
 define( 'BDCAL_FILE', __FILE__ );
 define( 'BDCAL_DIR', plugin_dir_path( __FILE__ ) );
 define( 'BDCAL_URL', plugin_dir_url( __FILE__ ) );

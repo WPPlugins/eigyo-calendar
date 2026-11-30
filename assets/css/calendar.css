@@ -1,15 +1,19 @@
 /**
  * Eigyo Calendar - front-end styles.
  *
- * Change the colors from your theme's "Additional CSS", for example:
+ * Change the colors on Settings > Eigyo Calendar, or from your theme's
+ * "Additional CSS", for example:
  *
  *   .bdcal {
  *     --bdcal-closed-bg: #fff4e5;
  *     --bdcal-closed-color: #8a4b00;
  *   }
+ *
+ * The defaults below and the colors from the settings screen use :where(), which has
+ * no specificity, so a rule like the one above always wins.
  */
 
-.bdcal {
+:where(.bdcal) {
 	--bdcal-closed-bg: #fdecea;
 	--bdcal-closed-color: #b3261e;
 	--bdcal-today-ring: #1a56db;
@@ -19,7 +23,9 @@
 	--bdcal-header-bg: #f5f5f5;
 	--bdcal-text: inherit;
 	--bdcal-gap: 1.5rem;
+}
 
+.bdcal {
 	display: flex;
 	flex-wrap: wrap;
 	gap: var(--bdcal-gap);
@@ -164,6 +170,58 @@
 	border-color: #b3261e;
 	background: #fdecea;
 	color: #7f1d1d;
+}
+
+/* Previous / next month buttons (added by assets/js/calendar.js). */
+.bdcal .bdcal-nav {
+	flex-basis: 100%;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5em;
+}
+
+.bdcal .bdcal-nav button {
+	margin: 0;
+	padding: 0.35em 0.8em;
+	border: 1px solid var(--bdcal-border);
+	border-radius: 4px;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	font-size: 0.9em;
+	line-height: 1.4;
+	cursor: pointer;
+}
+
+.bdcal .bdcal-nav button:hover {
+	background: var(--bdcal-header-bg);
+}
+
+.bdcal .bdcal-nav button:focus-visible {
+	outline: 3px solid var(--bdcal-today-ring);
+	outline-offset: 2px;
+}
+
+.bdcal .bdcal-nav button[aria-disabled="true"] {
+	opacity: 0.45;
+	cursor: default;
+}
+
+.bdcal .bdcal-nav-error {
+	flex-basis: 100%;
+	margin: 0;
+	padding-left: 0.6em;
+	border-left: 3px solid currentColor;
+	font-size: 0.85em;
+}
+
+.bdcal .bdcal-nav-error[hidden],
+.bdcal-status[hidden] {
+	display: none;
+}
+
+.bdcal[aria-busy="true"] .bdcal-month {
+	opacity: 0.6;
 }
 
 @media (forced-colors: active) {

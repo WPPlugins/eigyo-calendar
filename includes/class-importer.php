@@ -245,10 +245,22 @@ class Importer {
 		if ( ! is_array( $backup ) || ! array_key_exists( 'settings', $backup ) ) {
 			return false;
 		}
-		if ( is_array( $backup['settings'] ) ) {
-			update_option( Settings::OPTION, Settings::sanitize( $backup['settings'] ) );
-		} else {
+		// The import changes only the closing day rules, so only those are put back. Settings
+		// it does not touch (colors and the month buttons) always stay as they are now, also
+		// when they were changed after the import or the backup has other values.
+		$current = Settings::get();
+		$restore = is_array( $backup['settings'] ) ? $backup['settings'] : null;
+		$newer   = array();
+		foreach ( array( 'colors', 'nav' ) as $key ) {
+			$newer[ $key ] = $current[ $key ];
+		}
+		if ( null === $restore && $newer === array(
+			'colors' => Colors::empty_values(),
+			'nav'    => true,
+		) ) {
 			delete_option( Settings::OPTION );
+		} else {
+			update_option( Settings::OPTION, Settings::sanitize( array_merge( null === $restore ? Settings::defaults() : $restore, $newer ) ) );
 		}
 		delete_option( self::BACKUP_OPTION );
 		return true;

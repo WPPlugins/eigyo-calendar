@@ -19,6 +19,20 @@ class Settings {
 	const PAGE       = 'eigyo-calendar';
 	const MAX_MONTHS = 3;
 
+	/** Months the date picker of the settings screen can go forward and back. */
+	const PICKER_MONTHS_AHEAD = 24;
+	const PICKER_MONTHS_BACK  = 12;
+
+	/** Handle of the settings screen script. */
+	const ADMIN_SCRIPT = 'bdcal-admin';
+
+	/** Filter through which other plugins tell the date picker about days they close or open. */
+	const PICKER_DAYS_FILTER = 'eigyo_calendar_picker_days';
+
+	/** Most entries taken from that filter, and longest range (days) of one entry. */
+	const PICKER_DAYS_MAX  = 500;
+	const PICKER_DAYS_SPAN = 400;
+
 	/** Page about the paid add-on (screenshots, prices, free trial). Only a link; nothing is requested from it. */
 	const PRO_URL = 'https://tystudio-jp.github.io/eigyo-calendar/';
 
@@ -28,6 +42,13 @@ class Settings {
 	 * @var string
 	 */
 	private static $hook_suffix = '';
+
+	/**
+	 * Whether the data for the settings screen script was added.
+	 *
+	 * @var bool
+	 */
+	private static $admin_data_added = false;
 
 	/**
 	 * Default values (rules + display).
@@ -41,6 +62,10 @@ class Settings {
 				'week_start'         => 0,
 				'months'             => 2,
 				'show_holiday_names' => true,
+				// Previous / next month buttons, unless a block, shortcode or widget sets its own value.
+				'nav'                => true,
+				// Hex colors; '' = the default of assets/css/calendar.css.
+				'colors'             => Colors::empty_values(),
 			)
 		);
 	}
@@ -51,8 +76,11 @@ class Settings {
 	 * @return array
 	 */
 	public static function get() {
-		$saved = get_option( self::OPTION, array() );
-		return array_merge( self::defaults(), is_array( $saved ) ? $saved : array() );
+		$saved    = get_option( self::OPTION, array() );
+		$settings = array_merge( self::defaults(), is_array( $saved ) ? $saved : array() );
+		// Settings saved before 0.2.0 have no colors.
+		$settings['colors'] = array_merge( Colors::empty_values(), is_array( $settings['colors'] ) ? $settings['colors'] : array() );
+		return $settings;
 	}
 
 	/**
@@ -137,6 +165,9 @@ class Settings {
 
 		$clean['holidays_closed']    = ! empty( $input['holidays_closed'] );
 		$clean['show_holiday_names'] = ! empty( $input['show_holiday_names'] );
+		// The form sends a hidden "0" before the checkbox, so a missing key (data saved by code,
+		// a backup from before 0.2.0, the rule fields of an add-on) keeps the default.
+		$clean['nav'] = isset( $input['nav'] ) ? ! empty( $input['nav'] ) : true;
 		$clean['week_start']         = ( isset( $input['week_start'] ) && 1 === absint( $input['week_start'] ) ) ? 1 : 0;
 		$months                      = isset( $input['months'] ) ? absint( $input['months'] ) : 2;
 		$clean['months']             = max( 1, min( self::MAX_MONTHS, $months ) );
@@ -151,6 +182,17 @@ class Settings {
 			$parsed        = self::parse_dates( (string) $raw );
 			$clean[ $key ] = $parsed['dates'];
 			$invalid       = array_merge( $invalid, $parsed['invalid'] );
+		}
+
+		$clean['colors'] = Colors::sanitize( isset( $input['colors'] ) ? $input['colors'] : array(), ! empty( $input['colors_reset'] ) );
+		$issues          = Colors::contrast_issues( $clean['colors'] );
+		if ( $issues && function_exists( 'add_settings_error' ) && ! self::has_settings_error( 'bdcal_low_contrast' ) ) {
+			add_settings_error(
+				self::OPTION,
+				'bdcal_low_contrast',
+				self::contrast_message( $issues ),
+				'warning'
+			);
 		}
 
 		// add_settings_error() exists only in the admin; sanitizing may also run elsewhere.
@@ -168,6 +210,93 @@ class Settings {
 		}
 
 		return $clean;
+	}
+
+	/**
+	 * Whether a settings error with this code was already added (core may sanitize twice).
+	 *
+	 * @param string $code Error code.
+	 * @return bool
+	 */
+	private static function has_settings_error( $code ) {
+		if ( ! function_exists( 'get_settings_errors' ) ) {
+			return false;
+		}
+		foreach ( (array) get_settings_errors( self::OPTION ) as $error ) {
+			if ( isset( $error['code'] ) && $code === $error['code'] ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Warning shown when some calendar text is hard to read on a background it can appear on.
+	 *
+	 * @param array $issues From Colors::contrast_issues().
+	 * @return string '' when there is nothing to warn about.
+	 */
+	public static function contrast_message( array $issues ) {
+		if ( ! $issues ) {
+			return '';
+		}
+		$texts  = self::contrast_texts();
+		$groups = array(); // One item per text color, with each background it is hard to read on.
+		foreach ( $issues as $issue ) {
+			$groups[ $issue['text'] ][] = sprintf( $texts['pair'], $texts['backgrounds'][ $issue['background'] ], Colors::format_ratio( $issue['ratio'] ) );
+		}
+		$items = array();
+		foreach ( $groups as $text => $pairs ) {
+			$items[] = sprintf( $texts['item'], $texts['texts'][ $text ], implode( $texts['separator'], $pairs ) );
+		}
+		return sprintf( $texts['message'], implode( $texts['groups'], $items ) );
+	}
+
+	/**
+	 * Words of the contrast warning (also used by assets/js/admin.js).
+	 *
+	 * @return array{message: string, item: string, pair: string, separator: string, groups: string, texts: array<string, string>, backgrounds: array<string, string>}
+	 */
+	private static function contrast_texts() {
+		return array(
+			/* translators: %s: list of text colors that are hard to read, for example "Saturday text (2.42:1 on a white background, 2.12:1 on the closed day background)". */
+			'message'     => __( 'Some text may be hard to read: %s. A contrast ratio of at least 4.5:1 is recommended. You can still save these colors.', 'eigyo-calendar' ),
+			/* translators: 1: text color, for example "Saturday text", 2: list of backgrounds with their contrast ratio, for example "2.42:1 on a white background, 2.12:1 on the closed day background". */
+			'item'        => __( '%1$s (%2$s)', 'eigyo-calendar' ),
+			/* translators: 1: background, for example "a white background", 2: contrast ratio, for example "2.42". */
+			'pair'        => __( '%2$s:1 on %1$s', 'eigyo-calendar' ),
+			/* translators: Separator between the items of a list. */
+			'separator'   => _x( ', ', 'list separator', 'eigyo-calendar' ),
+			/* translators: Separator between groups of a list whose items already contain the normal list separator. */
+			'groups'      => _x( '; ', 'separator between groups of a list', 'eigyo-calendar' ),
+			'texts'       => array(
+				'closed_color' => __( 'closed day text', 'eigyo-calendar' ),
+				'sun_color'    => __( 'Sunday and holiday text', 'eigyo-calendar' ),
+				'sat_color'    => __( 'Saturday text', 'eigyo-calendar' ),
+			),
+			'backgrounds' => array(
+				'white'     => __( 'a white background', 'eigyo-calendar' ),
+				'closed_bg' => __( 'the closed day background', 'eigyo-calendar' ),
+				'header_bg' => __( 'the weekday row background', 'eigyo-calendar' ),
+			),
+		);
+	}
+
+	/**
+	 * Names of the color settings.
+	 *
+	 * @return array<string, string>
+	 */
+	private static function color_labels() {
+		return array(
+			'closed_bg'    => __( 'Closed day background', 'eigyo-calendar' ),
+			'closed_color' => __( 'Closed day text', 'eigyo-calendar' ),
+			'today_ring'   => __( 'Outline of today', 'eigyo-calendar' ),
+			'sun_color'    => __( 'Sundays and holidays', 'eigyo-calendar' ),
+			'sat_color'    => __( 'Saturdays', 'eigyo-calendar' ),
+			'border'       => __( 'Grid lines', 'eigyo-calendar' ),
+			'header_bg'    => __( 'Weekday row background', 'eigyo-calendar' ),
+		);
 	}
 
 	/**
@@ -217,11 +346,238 @@ class Settings {
 	 * @param string $hook_suffix Current admin page.
 	 */
 	public static function enqueue( $hook_suffix ) {
+		// Registered on every admin page: render_rule_fields() enqueues it, also on add-on screens.
+		wp_register_script( self::ADMIN_SCRIPT, BDCAL_URL . 'assets/js/admin.js', array(), BDCAL_VERSION, array( 'in_footer' => true ) );
 		if ( $hook_suffix !== self::$hook_suffix ) {
 			return;
 		}
 		wp_enqueue_style( 'bdcal-calendar' );
 		wp_enqueue_style( 'bdcal-admin', BDCAL_URL . 'assets/css/admin.css', array(), BDCAL_VERSION );
+		self::enqueue_admin_script();
+	}
+
+	/**
+	 * Enqueues the settings screen script (date picker, colors) with its data, once.
+	 */
+	private static function enqueue_admin_script() {
+		if ( ! wp_script_is( self::ADMIN_SCRIPT, 'registered' ) ) {
+			wp_register_script( self::ADMIN_SCRIPT, BDCAL_URL . 'assets/js/admin.js', array(), BDCAL_VERSION, array( 'in_footer' => true ) );
+		}
+		wp_enqueue_script( self::ADMIN_SCRIPT );
+		if ( self::$admin_data_added ) {
+			return;
+		}
+		self::$admin_data_added = true;
+		wp_add_inline_script( self::ADMIN_SCRIPT, self::admin_inline_script(), 'before' );
+	}
+
+	/**
+	 * The inline script that hands admin_data() to assets/js/admin.js.
+	 *
+	 * @return string
+	 */
+	public static function admin_inline_script() {
+		return 'window.bdcalAdminData = ' . wp_json_encode( self::admin_data(), Renderer::JSON_FLAGS ) . ';';
+	}
+
+	/**
+	 * Data for the settings screen script.
+	 *
+	 * @return array
+	 */
+	public static function admin_data() {
+		$today    = wp_date( 'Y-m-d' );
+		$year     = (int) substr( $today, 0, 4 );
+		$holidays = array();
+		for ( $y = $year - 1; $y <= $year + 3; $y++ ) {
+			foreach ( Holidays::for_year( $y ) as $ymd => $key ) {
+				$holidays[ $ymd ] = Renderer::holiday_name( $key );
+			}
+		}
+		$colors = array();
+		foreach ( Colors::PROPERTIES as $key => $property ) {
+			$colors[ $key ] = array(
+				'var'     => $property[0],
+				'default' => $property[1],
+			);
+		}
+		global $wp_locale;
+		$months = array();
+		$abbrev = array();
+		for ( $m = 1; $m <= 12; $m++ ) {
+			$months[] = $wp_locale->get_month( $m );
+			$abbrev[] = $wp_locale->get_month_abbrev( $wp_locale->get_month( $m ) );
+		}
+		$weekdays = Renderer::weekday_names();
+		return array(
+			'today'       => $today,
+			'min'         => self::add_months( substr( $today, 0, 7 ), -self::PICKER_MONTHS_BACK ),
+			'max'         => self::add_months( substr( $today, 0, 7 ), self::PICKER_MONTHS_AHEAD ),
+			'weekStart'   => (int) self::get()['week_start'],
+			'initials'    => array_values( Renderer::weekday_initials() ),
+			'holidays'    => $holidays,
+			'colors'      => $colors,
+			'minContrast' => Colors::MIN_CONTRAST,
+			'pairs'       => Colors::PAIRS,
+			'white'       => Colors::WHITE,
+			// For dates written like the rest of the plugin (Renderer::format_date(), Renderer::month_caption()).
+			'locale'      => array(
+				'months'        => $months,
+				'monthsShort'   => $abbrev,
+				'weekdays'      => array_values( $weekdays ),
+				'weekdaysShort' => array_values(
+					array_map(
+						function ( $name ) use ( $wp_locale ) {
+							return $wp_locale->get_weekday_abbrev( $name );
+						},
+						$weekdays
+					)
+				),
+				/* translators: Date format for the status text. PHP date format, see https://www.php.net/manual/datetime.format.php */
+				'date'          => __( 'F j (D)', 'eigyo-calendar' ),
+				/* translators: Calendar caption. PHP date format, see https://www.php.net/manual/datetime.format.php */
+				'month'         => __( 'F Y', 'eigyo-calendar' ),
+			),
+			'msg'         => array(
+				'prev'           => __( 'Previous month', 'eigyo-calendar' ),
+				'next'           => __( 'Next month', 'eigyo-calendar' ),
+				'open'           => __( 'Business day', 'eigyo-calendar' ),
+				'closed'         => __( 'Regular closing day', 'eigyo-calendar' ),
+				'closedHoliday'  => __( 'Closed for the national holiday', 'eigyo-calendar' ),
+				/* translators: %s: name given by another plugin, for example "New Year holidays". */
+				'closedOther'    => __( 'Closed (%s)', 'eigyo-calendar' ),
+				/* translators: %s: name given by another plugin. */
+				'openOther'      => __( 'Business day (%s)', 'eigyo-calendar' ),
+				'specialClosed'  => __( 'Special closing day', 'eigyo-calendar' ),
+				'specialOpen'    => __( 'Special business day', 'eigyo-calendar' ),
+				/* translators: Mark in a closed day's cell. Keep it very short (1-3 letters): the cells are narrow. */
+				'markClosed'     => _x( 'Off', 'calendar cell mark', 'eigyo-calendar' ),
+				/* translators: Mark for a special closing day in the date picker of the settings screen. Shown in a small cell, explained by a legend under the grid. */
+				'markSpClosed'   => _x( 'Sp. off', 'date picker mark', 'eigyo-calendar' ),
+				/* translators: Mark for a special business day in the date picker of the settings screen. Shown in a small cell, explained by a legend under the grid. */
+				'markSpOpen'     => _x( 'Sp. open', 'date picker mark', 'eigyo-calendar' ),
+				/* translators: 1: date, for example "December 29 (Tue)", 2: kind of day, for example "Special closing day". */
+				'day'            => __( '%1$s: %2$s', 'eigyo-calendar' ),
+				/* translators: 1: date, 2: name of the national holiday. */
+				'holiday'        => __( '%1$s (%2$s)', 'eigyo-calendar' ),
+				/* translators: 1: date, 2: kind of day, for example "Special closing day". */
+				'changed'        => __( '%1$s is now: %2$s.', 'eigyo-calendar' ),
+				'contrast'       => self::contrast_texts(),
+			),
+		);
+	}
+
+	/**
+	 * Days that other plugins close or open, for the date picker of one set of rule fields.
+	 *
+	 * @param array  $s         Settings shown in the fields.
+	 * @param string $name      Base of the field names.
+	 * @param string $id_prefix Prefix of the element IDs.
+	 * @return array<int, array{s: string, e: string, c: int, l: string}> s/e: first and last date,
+	 *               c: 1 = closed, 0 = open, l: name.
+	 */
+	public static function picker_days( array $s, $name, $id_prefix ) {
+		/**
+		 * Filters the days that another plugin closes (or opens) on top of the rules of these
+		 * fields, so that the date picker of the settings screen shows them and clicking such
+		 * a day makes the right kind of special day: a day closed by an entry becomes a special
+		 * business day, a day opened by one becomes a special closing day.
+		 *
+		 * Called once for each set of rule fields (Settings::render_rule_fields()), also on
+		 * add-on screens; use $context to tell them apart. Entries are checked in order and the
+		 * last one that covers a date wins. Special days typed in the fields still come first.
+		 *
+		 * @since 0.2.0
+		 *
+		 * @param array $days    List of entries, each an array:
+		 *                       'start'  (string, required) First date, Y-m-d.
+		 *                       'end'    (string)           Last date, Y-m-d; default 'start'. At most 400 days.
+		 *                       'closed' (bool)             true (default) = closed, false = open. Use a
+		 *                                                   real boolean: of the strings, only 'false', '0'
+		 *                                                   and '' mean open ('no' or 'off' mean closed).
+		 *                       'label'  (string)           Short name, for example "New Year holidays".
+		 * @param array $context 'name' (base of the field names, for example "bdcal_settings"),
+		 *                       'id_prefix' (prefix of the element IDs) and 'settings' (the rules shown).
+		 */
+		$raw  = apply_filters(
+			'eigyo_calendar_picker_days', // Same as self::PICKER_DAYS_FILTER (a literal, so code scanners find the hook).
+			array(),
+			array(
+				'name'      => (string) $name,
+				'id_prefix' => (string) $id_prefix,
+				'settings'  => $s,
+			)
+		);
+		$days = array();
+		foreach ( is_array( $raw ) ? $raw : array() as $entry ) {
+			if ( count( $days ) >= self::PICKER_DAYS_MAX ) {
+				break;
+			}
+			if ( ! is_array( $entry ) || ! isset( $entry['start'] ) ) {
+				continue;
+			}
+			$start = self::valid_date( $entry['start'] );
+			$end   = isset( $entry['end'] ) && '' !== $entry['end'] ? self::valid_date( $entry['end'] ) : $start;
+			if ( '' === $start || '' === $end ) {
+				continue;
+			}
+			if ( $end < $start ) {
+				list( $start, $end ) = array( $end, $start );
+			}
+			if ( ( strtotime( $end . ' 00:00:00 UTC' ) - strtotime( $start . ' 00:00:00 UTC' ) ) / DAY_IN_SECONDS >= self::PICKER_DAYS_SPAN ) {
+				continue;
+			}
+			$label  = isset( $entry['label'] ) && is_scalar( $entry['label'] ) ? sanitize_text_field( (string) $entry['label'] ) : '';
+			$days[] = array(
+				's' => $start,
+				'e' => $end,
+				'c' => self::closed_value( $entry ) ? 1 : 0,
+				'l' => function_exists( 'mb_substr' ) ? mb_substr( $label, 0, 80 ) : substr( $label, 0, 80 ),
+			);
+		}
+		return $days;
+	}
+
+	/**
+	 * Whether a picker_days() entry closes its days: a real boolean, or the strings 'false' / '0'
+	 * (as an option or a form value may give them) for false. Missing means closed.
+	 *
+	 * @param array $entry Entry.
+	 * @return bool
+	 */
+	private static function closed_value( array $entry ) {
+		if ( ! isset( $entry['closed'] ) ) {
+			return true;
+		}
+		if ( is_string( $entry['closed'] ) ) {
+			return ! in_array( strtolower( trim( $entry['closed'] ) ), array( 'false', '0', '' ), true );
+		}
+		return (bool) $entry['closed'];
+	}
+
+	/**
+	 * A Y-m-d date that exists, or ''.
+	 *
+	 * @param mixed $value Value.
+	 * @return string
+	 */
+	private static function valid_date( $value ) {
+		if ( ! is_string( $value ) || ! preg_match( '/^(\d{4})-(\d{2})-(\d{2})$/D', $value, $m ) || ! checkdate( (int) $m[2], (int) $m[3], (int) $m[1] ) ) {
+			return '';
+		}
+		return $value;
+	}
+
+	/**
+	 * Month $n months after $ym.
+	 *
+	 * @param string $ym Y-m.
+	 * @param int    $n  Months.
+	 * @return string
+	 */
+	private static function add_months( $ym, $n ) {
+		list( $y, $m ) = array_map( 'intval', explode( '-', $ym ) );
+		return gmdate( 'Y-m', gmmktime( 12, 0, 0, $m + $n, 1, $y ) );
 	}
 
 	/**
@@ -254,6 +610,7 @@ class Settings {
 			5           => __( '5th', 'eigyo-calendar' ),
 			Rules::LAST => __( 'Last', 'eigyo-calendar' ),
 		);
+		self::enqueue_admin_script();
 		$nth_on   = array();
 		foreach ( (array) $s['closed_nth'] as $pair ) {
 			$nth_on[ $pair[0] . ':' . $pair[1] ] = true;
@@ -314,6 +671,15 @@ class Settings {
 						<?php esc_html_e( 'Closed on Japanese national holidays', 'eigyo-calendar' ); ?>
 					</label>
 					<p class="description"><?php esc_html_e( 'Holidays are calculated automatically from the Japanese holiday law, including substitute holidays.', 'eigyo-calendar' ); ?></p>
+				</td>
+			</tr>
+
+			<?php // Shown by assets/js/admin.js. It reads and writes the two lists below, which stay the saved data. ?>
+			<tr class="bdcal-picker-row" hidden>
+				<th scope="row"><span id="<?php echo esc_attr( $id_prefix ); ?>-picker-title"><?php esc_html_e( 'Pick special days', 'eigyo-calendar' ); ?></span></th>
+				<td>
+					<div class="bdcal-picker" role="group" aria-labelledby="<?php echo esc_attr( $id_prefix ); ?>-picker-title" aria-describedby="<?php echo esc_attr( $id_prefix ); ?>-picker-help" data-bdcal-picker="<?php echo esc_attr( $name ); ?>" data-closed="<?php echo esc_attr( $id_prefix ); ?>-closed-dates" data-open="<?php echo esc_attr( $id_prefix ); ?>-open-dates" data-bdcal-days="<?php echo esc_attr( (string) wp_json_encode( self::picker_days( $s, $name, $id_prefix ), Renderer::JSON_FLAGS ) ); ?>"></div>
+					<p class="description" id="<?php echo esc_attr( $id_prefix ); ?>-picker-help"><?php esc_html_e( 'Click a day (or press Enter) to make it a special closing day. On a day you are normally closed, it becomes a special business day. Click again to undo. Use the arrow keys to move between days, Home and End for the start and end of the week. The lists below change with it; press "Save Changes" to keep them.', 'eigyo-calendar' ); ?></p>
 				</td>
 			</tr>
 
@@ -380,6 +746,18 @@ class Settings {
 					</tr>
 
 					<tr>
+						<th scope="row"><?php esc_html_e( 'Previous and next month buttons', 'eigyo-calendar' ); ?></th>
+						<td>
+							<input type="hidden" name="<?php echo esc_attr( $name ); ?>[nav]" value="0">
+							<label>
+								<input type="checkbox" name="<?php echo esc_attr( $name ); ?>[nav]" value="1" aria-describedby="bdcal-nav-desc" <?php checked( $s['nav'] ); ?>>
+								<?php esc_html_e( 'Show previous and next month buttons', 'eigyo-calendar' ); ?>
+							</label>
+							<p class="description" id="bdcal-nav-desc"><?php esc_html_e( 'For every calendar on the site, unless a block, a widget or the shortcode (nav="1" or nav="0") sets its own value.', 'eigyo-calendar' ); ?></p>
+						</td>
+					</tr>
+
+					<tr>
 						<th scope="row"><?php esc_html_e( 'Holiday names', 'eigyo-calendar' ); ?></th>
 						<td>
 							<label>
@@ -388,6 +766,8 @@ class Settings {
 							</label>
 						</td>
 					</tr>
+
+					<?php self::render_color_fields( $s, $name ); ?>
 				</table>
 
 				<?php submit_button(); ?>
@@ -398,7 +778,7 @@ class Settings {
 				<li><?php esc_html_e( 'Block editor: add the "Eigyo Calendar" or "Eigyo Status" block.', 'eigyo-calendar' ); ?></li>
 				<li>
 					<?php esc_html_e( 'Shortcode (calendar):', 'eigyo-calendar' ); ?>
-					<code>[eigyo_calendar]</code> <code>[eigyo_calendar months="1"]</code>
+					<code>[eigyo_calendar]</code> <code>[eigyo_calendar months="1"]</code> <code>[eigyo_calendar nav="0"]</code>
 				</li>
 				<li>
 					<?php esc_html_e( 'Shortcode (today\'s status):', 'eigyo-calendar' ); ?>
@@ -411,8 +791,17 @@ class Settings {
 			<div class="bdcal-preview">
 				<?php
 				$rules = self::rules();
-				echo wp_kses( Renderer::status( $rules ), Renderer::allowed_html() );
-				echo wp_kses( Renderer::calendar( $rules, array() ), Renderer::allowed_html() );
+				echo wp_kses( Renderer::status( $rules, null, '' ), Renderer::allowed_html() );
+				echo wp_kses(
+					Renderer::calendar(
+						$rules,
+						array(
+							'calendar' => '',
+							'nav'      => (bool) $s['nav'],
+						)
+					),
+					Renderer::allowed_html()
+				);
 				?>
 			</div>
 
@@ -420,6 +809,55 @@ class Settings {
 
 			<?php self::render_pro_section(); ?>
 		</div>
+		<?php
+	}
+
+	/**
+	 * Color inputs of the calendar.
+	 *
+	 * @param array  $s    Settings.
+	 * @param string $name Base of the field names.
+	 */
+	private static function render_color_fields( array $s, $name ) {
+		$labels    = self::color_labels();
+		$effective = Colors::effective( $s['colors'] );
+		$warning   = self::contrast_message( Colors::contrast_issues( $s['colors'] ) );
+		?>
+		<tr>
+			<th scope="row"><?php esc_html_e( 'Colors', 'eigyo-calendar' ); ?></th>
+			<td>
+				<fieldset class="bdcal-colors">
+					<legend class="screen-reader-text"><?php esc_html_e( 'Colors', 'eigyo-calendar' ); ?></legend>
+					<?php foreach ( array_keys( Colors::PROPERTIES ) as $key ) : ?>
+						<?php
+						$id          = 'bdcal-color-' . str_replace( '_', '-', $key );
+						$reset_label = sprintf(
+							/* translators: %s: name of a color setting, for example "Closed day background". */
+							__( 'Reset to default: %s', 'eigyo-calendar' ),
+							$labels[ $key ]
+						);
+						?>
+						<div class="bdcal-color">
+							<input type="color" id="<?php echo esc_attr( $id ); ?>" name="<?php echo esc_attr( $name ); ?>[colors][<?php echo esc_attr( $key ); ?>]" value="<?php echo esc_attr( $effective[ $key ] ); ?>" data-bdcal-color="<?php echo esc_attr( $key ); ?>">
+							<label for="<?php echo esc_attr( $id ); ?>"><?php echo esc_html( $labels[ $key ] ); ?></label>
+							<button type="button" class="button-link bdcal-color-reset" data-bdcal-reset="<?php echo esc_attr( $id ); ?>" aria-label="<?php echo esc_attr( $reset_label ); ?>" hidden><?php esc_html_e( 'Reset to default', 'eigyo-calendar' ); ?></button>
+						</div>
+					<?php endforeach; ?>
+				</fieldset>
+				<div class="bdcal-contrast" role="status">
+					<?php if ( '' !== $warning ) : ?>
+						<p class="bdcal-contrast-warning"><?php echo esc_html( $warning ); ?></p>
+					<?php endif; ?>
+				</div>
+				<p>
+					<label>
+						<input type="checkbox" name="<?php echo esc_attr( $name ); ?>[colors_reset]" value="1" data-bdcal-colors-reset>
+						<?php esc_html_e( 'Go back to the default colors when I save', 'eigyo-calendar' ); ?>
+					</label>
+				</p>
+				<p class="description"><?php esc_html_e( 'The preview below shows the colors as you change them. Colors written in Additional CSS, such as .bdcal { --bdcal-closed-bg: #fff4e5; }, take priority over these.', 'eigyo-calendar' ); ?></p>
+			</td>
+		</tr>
 		<?php
 	}
 

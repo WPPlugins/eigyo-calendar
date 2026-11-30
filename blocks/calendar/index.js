@@ -9,6 +9,7 @@
 	var useBlockProps = wp.blockEditor.useBlockProps;
 	var PanelBody = wp.components.PanelBody;
 	var RangeControl = wp.components.RangeControl;
+	var SelectControl = wp.components.SelectControl;
 	var ServerSideRender = wp.serverSideRender;
 
 	wp.blocks.registerBlockType( 'eigyo-calendar/calendar', {
@@ -30,6 +31,20 @@
 							onChange: function ( value ) {
 								props.setAttributes( { months: value } );
 							},
+						} ),
+						el( SelectControl, {
+							label: __( 'Previous and next month buttons', 'eigyo-calendar' ),
+							help: __( 'Visitors can look at other months. The buttons appear on the site, not in the editor.', 'eigyo-calendar' ),
+							value: props.attributes.nav || '',
+							options: [
+								{ value: '', label: __( 'Same as the settings screen', 'eigyo-calendar' ) },
+								{ value: 'show', label: __( 'Show', 'eigyo-calendar' ) },
+								{ value: 'hide', label: __( 'Hide', 'eigyo-calendar' ) },
+							],
+							onChange: function ( value ) {
+								props.setAttributes( { nav: value } );
+							},
+							__nextHasNoMarginBottom: true,
 						} )
 					)
 				),

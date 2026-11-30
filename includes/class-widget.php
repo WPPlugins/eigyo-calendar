@@ -45,9 +45,17 @@ class Widget extends \WP_Widget {
 			echo wp_kses_post( $args['before_title'] ) . esc_html( $title ) . wp_kses_post( $args['after_title'] );
 		}
 		if ( $instance['show_status'] ) {
-			echo wp_kses( Renderer::status( $rules ), Renderer::allowed_html() );
+			echo wp_kses( Renderer::status( $rules, null, isset( $context['calendar'] ) ? $context['calendar'] : '' ), Renderer::allowed_html() );
 		}
-		echo wp_kses( Renderer::calendar( $rules, array( 'months' => $instance['months'] ) ), Renderer::allowed_html() );
+		$html = Renderer::calendar(
+			$rules,
+			array(
+				'months'   => $instance['months'],
+				'nav'      => Plugin::nav( $instance['nav'] ),
+				'calendar' => isset( $context['calendar'] ) ? $context['calendar'] : '',
+			)
+		);
+		echo wp_kses( $html, Renderer::allowed_html() );
 		echo wp_kses_post( $args['after_widget'] );
 	}
 
@@ -76,6 +84,14 @@ class Widget extends \WP_Widget {
 			<input type="checkbox" id="<?php echo esc_attr( $this->get_field_id( 'show_status' ) ); ?>" name="<?php echo esc_attr( $this->get_field_name( 'show_status' ) ); ?>" value="1" <?php checked( $instance['show_status'] ); ?>>
 			<label for="<?php echo esc_attr( $this->get_field_id( 'show_status' ) ); ?>"><?php esc_html_e( 'Show today\'s status above the calendar', 'eigyo-calendar' ); ?></label>
 		</p>
+		<p>
+			<label for="<?php echo esc_attr( $this->get_field_id( 'nav' ) ); ?>"><?php esc_html_e( 'Previous and next month buttons', 'eigyo-calendar' ); ?></label>
+			<select id="<?php echo esc_attr( $this->get_field_id( 'nav' ) ); ?>" name="<?php echo esc_attr( $this->get_field_name( 'nav' ) ); ?>">
+				<option value="" <?php selected( '', $instance['nav'] ); ?>><?php esc_html_e( 'Same as the settings screen', 'eigyo-calendar' ); ?></option>
+				<option value="1" <?php selected( '1', $instance['nav'] ); ?>><?php esc_html_e( 'Show', 'eigyo-calendar' ); ?></option>
+				<option value="0" <?php selected( '0', $instance['nav'] ); ?>><?php esc_html_e( 'Hide', 'eigyo-calendar' ); ?></option>
+			</select>
+		</p>
 		<?php
 		return '';
 	}
@@ -92,6 +108,7 @@ class Widget extends \WP_Widget {
 			'title'       => isset( $new_instance['title'] ) ? sanitize_text_field( $new_instance['title'] ) : '',
 			'months'      => isset( $new_instance['months'] ) ? max( 1, min( Settings::MAX_MONTHS, absint( $new_instance['months'] ) ) ) : 1,
 			'show_status' => ! empty( $new_instance['show_status'] ),
+			'nav'         => self::nav_value( isset( $new_instance['nav'] ) ? $new_instance['nav'] : '' ),
 		);
 	}
 
@@ -107,6 +124,18 @@ class Widget extends \WP_Widget {
 			'title'       => isset( $instance['title'] ) ? (string) $instance['title'] : __( 'Business days', 'eigyo-calendar' ),
 			'months'      => isset( $instance['months'] ) ? max( 1, min( Settings::MAX_MONTHS, absint( $instance['months'] ) ) ) : 1,
 			'show_status' => isset( $instance['show_status'] ) ? (bool) $instance['show_status'] : true,
+			'nav'         => self::nav_value( isset( $instance['nav'] ) ? $instance['nav'] : '' ),
 		);
+	}
+
+	/**
+	 * The buttons setting of a widget: '' (same as the settings screen), '1' (show) or '0' (hide).
+	 *
+	 * @param mixed $value Raw value.
+	 * @return string
+	 */
+	private static function nav_value( $value ) {
+		$value = is_scalar( $value ) ? (string) $value : '';
+		return in_array( $value, array( '1', '0' ), true ) ? $value : '';
 	}
 }

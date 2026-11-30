@@ -2,9 +2,14 @@
 /**
  * HTML output for the calendar and the "today" status.
  *
- * The calendar is rendered on the server as plain HTML tables: no JavaScript,
- * no jQuery. Closed days carry a visible text mark and screen reader text,
- * so the meaning never depends on color alone.
+ * The calendar is rendered on the server as plain HTML tables, so it works
+ * without JavaScript. Closed days carry a visible text mark and screen reader
+ * text, so the meaning never depends on color alone.
+ *
+ * A small optional script (assets/js/calendar.js, no jQuery) adds previous and
+ * next month buttons and corrects "today" on cached pages. The data it needs is
+ * printed here as data attributes and as one inline object per page; after the
+ * printed days it asks the plugin's own REST route (class-rest.php) for fresh data.
  *
  * @package EigyoCalendar
  */
@@ -18,6 +23,28 @@ defined( 'ABSPATH' ) || exit;
  */
 class Renderer {
 
+	/** How far the previous / next month buttons may go, in months from the current month. */
+	const NAV_RANGE = 24;
+
+	/** Days of "today" data printed for the script, starting today. */
+	const WINDOW_DAYS = 60;
+
+	/** Handle of the front-end script. */
+	const SCRIPT = 'bdcal-front';
+
+	/**
+	 * wp_json_encode() flags for data printed in a <script> element or an attribute:
+	 * "<", ">" and "&" become \u003C etc., so no text (a translation, a label) can close the element.
+	 */
+	const JSON_FLAGS = JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE;
+
+	/**
+	 * Whether the data for the front-end script was added on this page.
+	 *
+	 * @var bool
+	 */
+	private static $script_data_added = false;
+
 	/**
 	 * Calendar HTML.
 	 *
@@ -25,10 +52,16 @@ class Renderer {
 	 * @param array $args  {
 	 *     Optional.
 	 *
-	 *     @type int    $months             Number of months (1-3).
-	 *     @type int    $week_start         0 = Sunday, 1 = Monday.
-	 *     @type bool   $show_holiday_names Show holiday names.
-	 *     @type string $today              Y-m-d; defaults to today in the site's time zone.
+	 *     @type int         $months             Number of months (1-3).
+	 *     @type int         $week_start         0 = Sunday, 1 = Monday.
+	 *     @type bool        $show_holiday_names Show holiday names.
+	 *     @type string      $today              Y-m-d; defaults to today in the site's time zone.
+	 *     @type string      $start              First month (Y-m); defaults to the month of $today.
+	 *     @type string|null $calendar           Calendar ID for add-ons ('' = the main one). When it is
+	 *                                           given, the script may load other months from the server.
+	 *                                           Default null (the script only corrects "today").
+	 *     @type bool        $nav                Show the previous / next month buttons. Needs $calendar.
+	 *                                           Default false.
 	 * }
 	 * @return string
 	 */
@@ -40,22 +73,122 @@ class Renderer {
 				'week_start'         => $settings['week_start'],
 				'show_holiday_names' => $settings['show_holiday_names'],
 				'today'              => wp_date( 'Y-m-d' ),
+				'start'              => '',
+				'calendar'           => null,
+				'nav'                => false,
 			),
 			$args
 		);
 		$months   = max( 1, min( Settings::MAX_MONTHS, (int) $args['months'] ) );
+		$start    = self::valid_month( $args['start'] ) ? $args['start'] : substr( (string) $args['today'], 0, 7 );
 
 		self::enqueue();
 
-		list( $year, $month ) = array_map( 'intval', explode( '-', $args['today'] ) );
-
-		$html = '<div class="bdcal">';
-		for ( $i = 0; $i < $months; $i++ ) {
-			$html .= self::month( $rules, $year, $month + $i, (int) $args['week_start'], (bool) $args['show_holiday_names'], $args['today'] );
+		$attrs = ' data-bdcal-start="' . esc_attr( $start ) . '" data-bdcal-months="' . esc_attr( (string) $months ) . '"';
+		if ( null !== $args['calendar'] ) {
+			$attrs .= ' data-bdcal-load="1"';
+			$id     = self::calendar_id( $args['calendar'] );
+			if ( '' !== $id ) {
+				$attrs .= ' data-bdcal-calendar="' . esc_attr( $id ) . '"';
+			}
+			if ( $args['nav'] ) {
+				$attrs .= ' data-bdcal-nav="1"';
+			}
 		}
+
+		$html  = '<div class="bdcal"' . $attrs . '>';
+		$html .= self::months_html(
+			$rules,
+			array(
+				'start'              => $start,
+				'months'             => $months,
+				'week_start'         => $args['week_start'],
+				'show_holiday_names' => $args['show_holiday_names'],
+				'today'              => $args['today'],
+			)
+		);
 		$html .= self::legend( $rules );
 		$html .= '</div>';
 		return $html;
+	}
+
+	/**
+	 * The month tables only. Used by calendar() and by the REST route that loads other months.
+	 *
+	 * @param Rules $rules Rules.
+	 * @param array $args  start (Y-m), months, week_start, show_holiday_names, today (Y-m-d).
+	 * @return string
+	 */
+	public static function months_html( Rules $rules, array $args ) {
+		$settings = Settings::get();
+		$args     = array_merge(
+			array(
+				'start'              => '',
+				'months'             => $settings['months'],
+				'week_start'         => $settings['week_start'],
+				'show_holiday_names' => $settings['show_holiday_names'],
+				'today'              => wp_date( 'Y-m-d' ),
+			),
+			$args
+		);
+		$start    = self::valid_month( $args['start'] ) ? $args['start'] : substr( (string) $args['today'], 0, 7 );
+		$months   = max( 1, min( Settings::MAX_MONTHS, (int) $args['months'] ) );
+
+		list( $year, $month ) = array_map( 'intval', explode( '-', $start ) );
+
+		$html = '';
+		for ( $i = 0; $i < $months; $i++ ) {
+			$html .= self::month( $rules, $year, $month + $i, (int) $args['week_start'], (bool) $args['show_holiday_names'], (string) $args['today'] );
+		}
+		return $html;
+	}
+
+	/**
+	 * Caption of a month, for example "November 2026".
+	 *
+	 * @param int $year  Year.
+	 * @param int $month Month (may exceed 12; normalized here).
+	 * @return string
+	 */
+	public static function month_caption( $year, $month ) {
+		/* translators: Calendar caption. PHP date format, see https://www.php.net/manual/datetime.format.php */
+		return wp_date( __( 'F Y', 'eigyo-calendar' ), gmmktime( 12, 0, 0, $month, 1, $year ), new \DateTimeZone( 'UTC' ) );
+	}
+
+	/**
+	 * Whether a value is a month in Y-m format between 2000-01 and 2099-12.
+	 *
+	 * @param mixed $ym Value.
+	 * @return bool
+	 */
+	public static function valid_month( $ym ) {
+		return is_string( $ym ) && 1 === preg_match( '/^20[0-9]{2}-(0[1-9]|1[0-2])$/D', $ym );
+	}
+
+	/**
+	 * Number of months from $from to $to (Y-m each).
+	 *
+	 * @param string $from Y-m.
+	 * @param string $to   Y-m.
+	 * @return int
+	 */
+	public static function month_diff( $from, $to ) {
+		list( $fy, $fm ) = array_map( 'intval', explode( '-', $from ) );
+		list( $ty, $tm ) = array_map( 'intval', explode( '-', $to ) );
+		return ( $ty * 12 + $tm ) - ( $fy * 12 + $fm );
+	}
+
+	/**
+	 * Calendar ID from a shortcode, block or widget context (the "calendar" key used by add-ons).
+	 *
+	 * @param mixed $value Raw value.
+	 * @return string Lower-case letters, digits, "_" and "-"; at most 40 characters.
+	 */
+	public static function calendar_id( $value ) {
+		if ( ! is_scalar( $value ) ) {
+			return '';
+		}
+		return substr( sanitize_key( (string) $value ), 0, 40 );
 	}
 
 	/**
@@ -75,13 +208,11 @@ class Renderer {
 		$month      = (int) gmdate( 'n', $first );
 		$days       = (int) gmdate( 't', $first );
 		$offset     = ( (int) gmdate( 'w', $first ) - $week_start + 7 ) % 7;
-		$utc        = new \DateTimeZone( 'UTC' );
 		$names      = self::weekday_names();
 		$initials   = self::weekday_initials();
-		/* translators: Calendar caption. PHP date format, see https://www.php.net/manual/datetime.format.php */
-		$caption    = wp_date( __( 'F Y', 'eigyo-calendar' ), $first, $utc );
+		$caption    = self::month_caption( $year, $month );
 
-		$html  = '<table class="bdcal-month">';
+		$html  = '<table class="bdcal-month" data-bdcal-month="' . esc_attr( sprintf( '%04d-%02d', $year, $month ) ) . '">';
 		$html .= '<caption>' . esc_html( $caption ) . '</caption>';
 		$html .= '<thead><tr>';
 		for ( $i = 0; $i < 7; $i++ ) {
@@ -222,10 +353,18 @@ class Renderer {
 	}
 
 	/**
-	 * Enqueues the front-end stylesheet, and lets add-ons enqueue theirs.
+	 * Enqueues the front-end stylesheet and script, and lets add-ons enqueue theirs.
 	 */
 	private static function enqueue() {
 		wp_enqueue_style( 'bdcal-calendar' );
+
+		if ( wp_script_is( self::SCRIPT, 'registered' ) && ! ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ) {
+			wp_enqueue_script( self::SCRIPT );
+			if ( ! self::$script_data_added ) {
+				self::$script_data_added = true;
+				wp_add_inline_script( self::SCRIPT, self::inline_script(), 'before' );
+			}
+		}
 
 		/**
 		 * Fires when a calendar or a status message is printed.
@@ -234,79 +373,282 @@ class Renderer {
 	}
 
 	/**
-	 * "Open today" / "Closed today, next business day is ..." text.
+	 * The inline script that hands script_data() to assets/js/calendar.js.
 	 *
-	 * @param Rules       $rules Rules.
-	 * @param string|null $today Y-m-d; defaults to today in the site's time zone.
 	 * @return string
 	 */
-	public static function status( Rules $rules, $today = null ) {
+	public static function inline_script() {
+		return 'window.bdcalFrontData = ' . wp_json_encode( self::script_data(), self::JSON_FLAGS ) . ';';
+	}
+
+	/**
+	 * Data for the front-end script, printed once per page.
+	 *
+	 * "f" is today in the site's time zone and "o" the UTC offset (minutes) at the start
+	 * of each of the next days, so the browser can tell the site's date from its own clock
+	 * without knowing time zone rules (daylight saving time included). After those days the
+	 * script asks the "today" route for fresh data instead of guessing. "r" is the server's
+	 * clock when the page was made (Unix seconds): a visitor's clock before it is wrong (a
+	 * page cannot be from the future), and the script then leaves the page as it is.
+	 *
+	 * @return array
+	 */
+	public static function script_data() {
+		$now   = time();
+		$today = wp_date( 'Y-m-d', $now );
+		return array(
+			'rest'  => rest_url( Rest::NAMESPACE_V1 . Rest::ROUTE ),
+			'today' => rest_url( Rest::NAMESPACE_V1 . Rest::ROUTE_TODAY ),
+			'range' => self::NAV_RANGE,
+			'r'     => $now,
+			'f'     => $today,
+			'o'     => self::day_offsets( $today, self::WINDOW_DAYS + 1, wp_timezone() ),
+			'msg'   => array_merge(
+				self::status_templates(),
+				array(
+					'today'        => __( 'Today', 'eigyo-calendar' ),
+					'prev'         => __( 'Previous month', 'eigyo-calendar' ),
+					'next'         => __( 'Next month', 'eigyo-calendar' ),
+					/* translators: %s: month shown, for example "December 2026". */
+					'showing'      => __( 'Showing %s.', 'eigyo-calendar' ),
+					/* translators: 1: first month shown, 2: last month shown, for example "December 2026" and "January 2027". */
+					'showingRange' => __( 'Showing %1$s to %2$s.', 'eigyo-calendar' ),
+					'error'        => __( 'The calendar could not be loaded. Please try again later.', 'eigyo-calendar' ),
+				)
+			),
+		);
+	}
+
+	/**
+	 * Fresh data for a page whose printed days are over (REST route "today"): the same
+	 * "r", "f" and "o" as script_data() and the "today" message data of the next days ("s").
+	 *
+	 * @param Rules $rules Rules of the calendar.
+	 * @return array{r: int, f: string, o: int[], s: array}
+	 */
+	public static function today_data( Rules $rules ) {
+		$now   = time();
+		$today = wp_date( 'Y-m-d', $now );
+		return array(
+			'r' => $now,
+			'f' => $today,
+			'o' => self::day_offsets( $today, self::WINDOW_DAYS + 1, wp_timezone() ),
+			's' => self::status_window( $rules, $today, self::WINDOW_DAYS )['data'],
+		);
+	}
+
+	/**
+	 * UTC offset in minutes at the start (local midnight) of each day.
+	 *
+	 * @param string        $first Y-m-d.
+	 * @param int           $count Number of days.
+	 * @param \DateTimeZone $tz    Site time zone.
+	 * @return int[]
+	 */
+	public static function day_offsets( $first, $count, \DateTimeZone $tz ) {
+		$out = array();
+		for ( $i = 0; $i < $count; $i++ ) {
+			$ymd               = self::add_days( $first, $i );
+			list( $y, $m, $d ) = array_map( 'intval', explode( '-', $ymd ) );
+			$start             = new \DateTimeImmutable( $ymd . ' 00:00:00', $tz );
+			$out[]             = (int) round( ( gmmktime( 0, 0, 0, $m, $d, $y ) - $start->getTimestamp() ) / 60 );
+		}
+		return $out;
+	}
+
+	/**
+	 * Date $days days after $ymd.
+	 *
+	 * @param string $ymd  Y-m-d.
+	 * @param int    $days Days (may be negative).
+	 * @return string
+	 */
+	public static function add_days( $ymd, $days ) {
+		list( $y, $m, $d ) = array_map( 'intval', explode( '-', $ymd ) );
+		return gmdate( 'Y-m-d', gmmktime( 0, 0, 0, $m, $d + $days, $y ) );
+	}
+
+	/**
+	 * "Open today" / "Closed today, next business day is ..." text.
+	 *
+	 * Without $today, the paragraph also carries the status of the next days, so that
+	 * the front-end script can show the right day on a page that was cached earlier.
+	 * With $calendar, the script may also ask the server for fresh data after those days;
+	 * without it, the paragraph is hidden after those days rather than show an old date.
+	 *
+	 * @param Rules       $rules    Rules.
+	 * @param string|null $today    Y-m-d; defaults to today in the site's time zone.
+	 * @param string|null $calendar Calendar ID for add-ons ('' = the main one), or null.
+	 * @return string
+	 */
+	public static function status( Rules $rules, $today = null, $calendar = null ) {
 		self::enqueue();
 
-		$today  = $today ? $today : wp_date( 'Y-m-d' );
-		$status = $rules->status( $today );
+		if ( empty( $today ) ) {
+			$window = self::status_window( $rules, wp_date( 'Y-m-d' ), self::WINDOW_DAYS );
+			$first  = $window['first'];
+			return self::status_html( $first['status'], $first['text'], $window['data'], $calendar );
+		}
 
-		if ( $status['open'] ) {
-			if ( ! empty( $status['label'] ) ) {
-				$text = sprintf(
-					/* translators: 1: today's date, 2: kind of business day set by an add-on, for example "Morning only". */
-					__( 'Today, %1$s: %2$s.', 'eigyo-calendar' ),
-					self::format_date( $today ),
-					$status['label']
-				);
-			} else {
-				$text = sprintf(
-					/* translators: %s: today's date, for example "November 10 (Tue)". */
-					__( 'Today, %s, we are open.', 'eigyo-calendar' ),
-					self::format_date( $today )
-				);
+		$day = self::status_window( $rules, (string) $today, 1 )['first'];
+		return self::status_html( $day['status'], $day['text'], null, null );
+	}
+
+	/**
+	 * Status messages of several days, starting with $first.
+	 *
+	 * @param Rules  $rules Rules.
+	 * @param string $first Y-m-d.
+	 * @param int    $count Number of days.
+	 * @return array{first: array, data: array} "first": status and final text of $first;
+	 *               "data": compact form for the script (see assets/js/calendar.js).
+	 */
+	public static function status_window( Rules $rules, $first, $count ) {
+		$msg      = self::status_templates();
+		$settings = $rules->settings();
+		$dates    = array();
+		$statuses = array();
+		$names    = array();
+		for ( $i = 0; $i < $count; $i++ ) {
+			$dates[ $i ]    = self::add_days( $first, $i );
+			$statuses[ $i ] = $rules->status( $dates[ $i ] );
+			$names[ $i ]    = self::format_date( $dates[ $i ] );
+		}
+
+		// Index of the next business day after each day, within the window.
+		$next_index = array();
+		$after      = null;
+		for ( $i = $count - 1; $i >= 0; $i-- ) {
+			$next_index[ $i ] = $after;
+			if ( $statuses[ $i ]['open'] ) {
+				$after = $i;
 			}
-			return self::status_html( true, $text, $status, $today, $rules );
+		}
+		$beyond = false; // Next business day after the window; looked up only when needed.
+
+		$days       = array();
+		$first_text = '';
+		for ( $i = 0; $i < $count; $i++ ) {
+			$status = $statuses[ $i ];
+			$day    = array( 'o' => $status['open'] ? 1 : 0 );
+			$next   = null;
+			if ( ! $status['open'] ) {
+				if ( null !== $next_index[ $i ] ) {
+					$day['x'] = $next_index[ $i ];
+					$next     = $names[ $next_index[ $i ] ];
+				} else {
+					if ( false === $beyond ) {
+						$beyond = $rules->next_open_day( $dates[ $count - 1 ] );
+						$beyond = null === $beyond ? null : self::format_date( $beyond );
+					}
+					if ( null !== $beyond ) {
+						$day['x'] = $beyond;
+						$next     = $beyond;
+					}
+				}
+			}
+			$label = $status['open'] && ! empty( $status['label'] ) ? (string) $status['label'] : '';
+			if ( '' !== $label ) {
+				$day['l'] = $label;
+			}
+			if ( ! empty( $status['type'] ) ) {
+				$day['y'] = sanitize_html_class( $status['type'] );
+			}
+
+			$text = self::status_message( $msg, $status['open'], $label, $names[ $i ], $next );
+			/**
+			 * Filters the "today" message.
+			 *
+			 * @param string $text     Message (plain text).
+			 * @param array  $status   Today's status.
+			 * @param string $today    Y-m-d.
+			 * @param array  $settings Settings of the calendar.
+			 */
+			$final = (string) apply_filters( 'eigyo_calendar_status_text', $text, $status, $dates[ $i ], $settings );
+			if ( $final !== $text ) {
+				$day['t'] = $final;
+			}
+			if ( 0 === $i ) {
+				$first_text = $final;
+			}
+			$days[] = $day;
 		}
 
-		$next = $rules->next_open_day( $today );
-		if ( null === $next ) {
-			$text = sprintf(
-				/* translators: %s: today's date. */
-				__( 'Today, %s, we are closed.', 'eigyo-calendar' ),
-				self::format_date( $today )
-			);
-		} else {
-			$text = sprintf(
-				/* translators: 1: today's date, 2: date of the next business day. */
-				__( 'Today, %1$s, we are closed. Our next business day is %2$s.', 'eigyo-calendar' ),
-				self::format_date( $today ),
-				self::format_date( $next )
-			);
+		return array(
+			'first' => array(
+				'status' => $statuses[0],
+				'text'   => $first_text,
+			),
+			'data'  => array(
+				'f' => $first,
+				'n' => $names,
+				'd' => $days,
+			),
+		);
+	}
+
+	/**
+	 * Templates of the "today" message. Placeholders are %s or %1$s and %2$s.
+	 *
+	 * @return array<string, string>
+	 */
+	private static function status_templates() {
+		return array(
+			/* translators: 1: today's date, 2: kind of business day set by an add-on, for example "Morning only". */
+			'openLabel'  => __( 'Today, %1$s: %2$s.', 'eigyo-calendar' ),
+			/* translators: %s: today's date, for example "November 10 (Tue)". */
+			'open'       => __( 'Today, %s, we are open.', 'eigyo-calendar' ),
+			/* translators: %s: today's date. */
+			'closed'     => __( 'Today, %s, we are closed.', 'eigyo-calendar' ),
+			/* translators: 1: today's date, 2: date of the next business day. */
+			'closedNext' => __( 'Today, %1$s, we are closed. Our next business day is %2$s.', 'eigyo-calendar' ),
+		);
+	}
+
+	/**
+	 * The "today" message of one day, before add-ons change it.
+	 * assets/js/calendar.js builds the same text from the same templates.
+	 *
+	 * @param array       $msg   Templates from status_templates().
+	 * @param bool        $open  Whether the day is a business day.
+	 * @param string      $label Kind of business day ('' for none).
+	 * @param string      $date  Formatted date.
+	 * @param string|null $next  Formatted next business day (closed days only).
+	 * @return string
+	 */
+	private static function status_message( array $msg, $open, $label, $date, $next ) {
+		if ( $open ) {
+			return '' !== $label ? sprintf( $msg['openLabel'], $date, $label ) : sprintf( $msg['open'], $date );
 		}
-		return self::status_html( false, $text, $status, $today, $rules );
+		return null === $next ? sprintf( $msg['closed'], $date ) : sprintf( $msg['closedNext'], $date, $next );
 	}
 
 	/**
 	 * Wraps the "today" text in its paragraph.
 	 *
-	 * @param bool   $open   Whether today is a business day.
-	 * @param string $text   Message.
-	 * @param array  $status Today's status.
-	 * @param string $today  Y-m-d.
-	 * @param Rules  $rules  Rules.
+	 * @param array       $status   Today's status.
+	 * @param string      $text     Message (already filtered).
+	 * @param array|null  $data     Data of the next days for the script, or null.
+	 * @param string|null $calendar Calendar ID the script may reload the data for, or null.
 	 * @return string
 	 */
-	private static function status_html( $open, $text, array $status, $today, Rules $rules ) {
-		/**
-		 * Filters the "today" message.
-		 *
-		 * @param string $text     Message (plain text).
-		 * @param array  $status   Today's status.
-		 * @param string $today    Y-m-d.
-		 * @param array  $settings Settings of the calendar.
-		 */
-		$text    = (string) apply_filters( 'eigyo_calendar_status_text', $text, $status, $today, $rules->settings() );
-		$classes = array( 'bdcal-status', $open ? 'is-open' : 'is-closed' );
+	private static function status_html( array $status, $text, $data, $calendar ) {
+		$classes = array( 'bdcal-status', $status['open'] ? 'is-open' : 'is-closed' );
 		if ( ! empty( $status['type'] ) ) {
 			$classes[] = 'is-type-' . sanitize_html_class( $status['type'] );
 		}
-		return '<p class="' . esc_attr( implode( ' ', $classes ) ) . '">' . esc_html( $text ) . '</p>';
+		$attr = '';
+		if ( null !== $data ) {
+			$attr = ' data-bdcal-status="' . esc_attr( (string) wp_json_encode( $data, self::JSON_FLAGS ) ) . '"';
+			if ( null !== $calendar ) {
+				$attr .= ' data-bdcal-load="1"';
+				$id    = self::calendar_id( $calendar );
+				if ( '' !== $id ) {
+					$attr .= ' data-bdcal-calendar="' . esc_attr( $id ) . '"';
+				}
+			}
+		}
+		return '<p class="' . esc_attr( implode( ' ', $classes ) ) . '"' . $attr . '>' . esc_html( $text ) . '</p>';
 	}
 
 	/**
@@ -408,9 +750,24 @@ class Renderer {
 	 */
 	public static function allowed_html() {
 		return array(
-			'div'     => array( 'class' => true ),
-			'p'       => array( 'class' => true ),
-			'table'   => array( 'class' => true ),
+			'div'     => array(
+				'class'               => true,
+				'data-bdcal-start'    => true,
+				'data-bdcal-months'   => true,
+				'data-bdcal-load'     => true,
+				'data-bdcal-calendar' => true,
+				'data-bdcal-nav'      => true,
+			),
+			'p'       => array(
+				'class'               => true,
+				'data-bdcal-status'   => true,
+				'data-bdcal-load'     => true,
+				'data-bdcal-calendar' => true,
+			),
+			'table'   => array(
+				'class'            => true,
+				'data-bdcal-month' => true,
+			),
 			'caption' => array(),
 			'thead'   => array(),
 			'tbody'   => array(),

@@ -2,7 +2,7 @@
 	"$schema": "https://schemas.wp.org/trunk/block.json",
 	"apiVersion": 3,
 	"name": "eigyo-calendar/calendar",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"title": "Eigyo Calendar",
 	"category": "widgets",
 	"icon": "calendar-alt",
@@ -13,6 +13,11 @@
 		"months": {
 			"type": "number",
 			"default": 2
+		},
+		"nav": {
+			"type": "string",
+			"enum": [ "", "show", "hide" ],
+			"default": ""
 		}
 	},
 	"supports": {
